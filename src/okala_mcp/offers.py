@@ -46,7 +46,7 @@ async def ok_deals(
     store_ids = [store_id] if store_id else await open_store_ids(lat, lon)
     offers = api(
         "/carousel/v4/offers",
-        {"pageType": "storepage" if store_id else "HomePage", "storeIds": store_ids, "latitude": lat, "longitude": lon},
+        json={"pageType": "storepage" if store_id else "HomePage", "stores": [{"id": i} for i in store_ids]},
     )
     if store_id:
         top_call = api("/carousel/v4/offers/highest-discount", {"storeId": store_id, "take": 10, "page": 1})
@@ -78,23 +78,17 @@ async def ok_offer(
     with each store's product count and price range; with store_id: that store only.
     """
     if store_id:
-        body = await api(
-            "/carousel/v4/offers/single-store",
-            {
-                "carouselId": carousel_id,
-                "storeId": store_id,
-                "Sort": SINGLE_SORTS[sort],
-                "Page": page,
-                "Take": PAGE_SIZE,
-                "excludeShoppingCard": "true",
-            },
-        )
+        payload = {"carouselId": carousel_id, "store": {"id": store_id}, "page": page, "take": PAGE_SIZE}
+        if (order := SINGLE_SORTS[sort]) is not None:
+            payload["sort"] = order
+        body = await api("/carousel/v4/offers/single-store", json=payload)
         products = [item(p, store=True) for p in body.get("entities") or []]
         total, stores = body.get("totalCount") or 0, None
     else:
+        store_ids = await open_store_ids(lat, lon)
         body = await api(
             "/carousel/v4/offers/multi-store",
-            {"carouselId": carousel_id, "StoreIds": await open_store_ids(lat, lon), "latitude": lat, "longitude": lon},
+            json={"carouselId": carousel_id, "stores": [{"id": i} for i in store_ids]},
         )
         entities = body.get("entities") or []
         # ponytail: each store lists at most 10 row products here; ok_offer(store_id=...) has the rest.

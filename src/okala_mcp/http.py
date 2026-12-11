@@ -179,13 +179,19 @@ def _get_client() -> tuple[httpx.AsyncClient, asyncio.Semaphore]:
     return _client, _limit
 
 
-async def api(path: str, params: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> Any:
-    """GET a gateway path (`/opex/v4/stores/nearby`, ...) and return the JSON body; None for HTTP 204.
+async def api(
+    path: str,
+    params: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    *,
+    json: dict[str, Any] | None = None,
+) -> Any:
+    """Read a gateway path and return the JSON body, or None for HTTP 204.
 
-    List values in `params` become repeated query params (`StoreIds=1&StoreIds=2`).
+    A JSON payload selects a read-only POST. Otherwise use GET with repeated keys for list query params.
     """
     params = {k: v for k, v in (params or {}).items() if v is not None}
-    r = await _send("GET", f"{BASE}{path}", params=params, headers=headers)
+    r = await _send("POST" if json is not None else "GET", f"{BASE}{path}", params=params, headers=headers, json=json)
     if r.status_code == 204:  # brand without a landing page, no announcement
         return None
     try:
