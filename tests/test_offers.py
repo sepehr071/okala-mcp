@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from conftest import POINT, fixture
 
@@ -5,14 +7,15 @@ pytestmark = pytest.mark.anyio
 
 NEARBY = "/api/opex/v4/stores/nearby"
 OFFERS = "/api/carousel/v4/offers"
-OPEN = ["11009", "52299", "55428", "4957"]  # nearby.json minus the closed store
+OPEN = [{"id": i} for i in (11009, 52299, 55428, 4957)]  # nearby.json minus the closed store
 
 
 async def test_ok_deals_home(client, api):
     api[NEARBY] = fixture("nearby.json")
     api[OFFERS] = fixture("carousels_home.json")
     out = (await client.call_tool("ok_deals", {**POINT, "per_row": 2})).structured_content
-    assert api.calls[1].url.params.get_list("storeIds") == OPEN and api.params()["pageType"] == "HomePage"
+    assert api.calls[1].method == "POST"
+    assert json.loads(api.calls[1].content) == {"pageType": "HomePage", "stores": OPEN}
     assert [r["carousel_id"] for r in out["rows"]] == [110523, 112192, 111175]
     assert {k: v for k, v in out["rows"][1].items() if k != "products"} == {
         "carousel_id": 112192,
@@ -42,9 +45,9 @@ async def test_ok_deals_store(client, api):
     api[OFFERS] = fixture("carousels_store.json")
     api["/api/carousel/v4/offers/highest-discount"] = fixture("highest.json")
     out = (await client.call_tool("ok_deals", {**POINT, "store_id": 11009})).structured_content
-    assert (
-        api.calls[0].url.params.get_list("storeIds") == ["11009"] and api.calls[0].url.params["pageType"] == "storepage"
-    )
+    assert api.calls[0].method == "POST"
+    assert json.loads(api.calls[0].content) == {"pageType": "storepage", "stores": [{"id": 11009}]}
+    assert api.calls[1].method == "GET"
     assert api.params() == {"storeId": "11009", "take": "10", "page": "1"}
     assert [r["title"] for r in out["rows"]] == ["زنگ تفریح", "خرید با کالابرگ"]
     top = out["top_discounts"]
@@ -62,8 +65,8 @@ async def test_ok_offer_multi_store(client, api):
     api[NEARBY] = fixture("nearby.json")
     api[OFFERS + "/multi-store"] = fixture("multi.json")
     out = (await client.call_tool("ok_offer", {"carousel_id": 112192, **POINT, "sort": "cheapest"})).structured_content
-    params = api.calls[1].url.params
-    assert params["carouselId"] == "112192" and params.get_list("StoreIds") == OPEN
+    assert api.calls[1].method == "POST"
+    assert json.loads(api.calls[1].content) == {"carouselId": 112192, "stores": OPEN}
     assert out["title"] == "زنگ تفریح" and out["total"] == 9
     prices = [p["final_price"] for p in out["products"]]
     assert prices == sorted(prices) and prices[0] == 51750
@@ -84,19 +87,19 @@ async def test_ok_offer_single_store(client, api):
     out = (
         await client.call_tool("ok_offer", {"carousel_id": 112192, **POINT, "store_id": 11009, "sort": "cheapest"})
     ).structured_content
-    assert api.params() == {
-        "carouselId": "112192",
-        "storeId": "11009",
-        "Sort": "0",
-        "Page": "1",
-        "Take": "20",
-        "excludeShoppingCard": "true",
+    assert api.calls[-1].method == "POST"
+    assert json.loads(api.calls[-1].content) == {
+        "carouselId": 112192,
+        "store": {"id": 11009},
+        "sort": 0,
+        "page": 1,
+        "take": 20,
     }
     assert out["total"] == 11 and [p["id"] for p in out["products"]] == [269711, 2213, 2215]
     assert "stores" not in out
 
     await client.call_tool("ok_offer", {"carousel_id": 112192, **POINT, "store_id": 11009})
-    assert "Sort" not in api.params()  # default = the row's own order
+    assert "sort" not in json.loads(api.calls[-1].content)  # default = the row's own order
 
 
 async def test_ok_offer_unknown(client, api):
